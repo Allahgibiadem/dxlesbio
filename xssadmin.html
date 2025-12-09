@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>/xssadmin — Admin Panel</title>
+<style>
+  body{font-family:Inter,Arial;background:#0b0b0c;color:#fff;margin:0}
+  header{padding:16px 24px;background:#111;border-bottom:1px solid #222;display:flex;justify-content:space-between;align-items:center}
+  h1{margin:0;font-size:18px;color:#ff3267}
+  .cols{display:flex;gap:18px;padding:18px}
+  .panel{background:#0f0f11;padding:14px;border-radius:10px;flex:1;min-height:50vh}
+  .small{color:#a9afb6;font-size:13px}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:8px;border-bottom:1px solid #171719;text-align:left}
+  #frameImg{width:320px;border-radius:8px;border:1px solid #222}
+  .controls{display:flex;gap:8px}
+  input[type="text"]{padding:8px;border-radius:6px;border:1px solid #222;background:#0b0b0c;color:#fff}
+  button{background:#ff3267;border:none;padding:8px 12px;border-radius:8px;color:#fff;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <h1>/xssadmin</h1>
+  <div class="small">Admin - canlı simülasyon</div>
+</header>
+
+<div class="cols">
+  <div class="panel">
+    <h3>Canlı Snapshot</h3>
+    <img id="frameImg" alt="latest frame" src="" />
+    <div style="margin-top:10px" class="controls">
+      <button id="btnRefresh">Yenile</button>
+      <button id="btnForce">Fotoğraf Çek (force)</button>
+      <input id="filterIp" placeholder="IP filtrele" />
+      <button id="btnFilter">Uygula</button>
+    </div>
+
+    <h4 style="margin-top:18px">Son loglar</h4>
+    <table id="logTable">
+      <thead><tr><th>TS</th><th>Tip</th><th>Detay</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h3>Konumlar (son 50)</h3>
+    <div id="locList" class="small"></div>
+
+    <h3 style="margin-top:18px">Session Kontrolleri</h3>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button id="btnStop">Session Durdur</button>
+      <button id="btnStart">Session Başlat</button>
+    </div>
+    <div style="margin-top:12px" class="small">NOT: Bu butonlar sadece frontend'te isteği tetikler. Gerçek kontrol backend ile yapılmalıdır.</div>
+  </div>
+</div>
+
+<script>
+/* CONFIG: Backend base URL */
+const API_BASE = ""; // örn: "https://my-railway-app.up.railway.app"
+
+const frameImg = document.getElementById('frameImg');
+const logTbody = document.querySelector('#logTable tbody');
+const locList = document.getElementById('locList');
+
+document.getElementById('btnRefresh').addEventListener('click', fetchFrame);
+document.getElementById('btnForce').addEventListener('click', forcePhoto);
+document.getElementById('btnFilter').addEventListener('click', loadLogs);
+document.getElementById('btnStop').addEventListener('click', ()=> sendCmd('stop'));
+document.getElementById('btnStart').addEventListener('click', ()=> sendCmd('start'));
+
+async function fetchFrame(){
+  if (!API_BASE) return;
+  try {
+    const res = await fetch(API_BASE + '/api/latest-frame');
+    if (!res.ok) return;
+    const blob = await res.blob();
+    frameImg.src = URL.createObjectURL(blob);
+  } catch(e){ console.warn(e) }
+}
+
+async function forcePhoto(){
+  if (!API_BASE) return;
+  await fetch(API_BASE + '/api/force-photo', { method: 'POST' });
+}
+
+async function loadLogs(){
+  if (!API_BASE) return;
+  const ipfilter = document.getElementById('filterIp').value;
+  const res = await fetch(API_BASE + '/api/logs?limit=50' + (ipfilter ? '&ip=' + encodeURIComponent(ipfilter): ''));
+  const data = await res.json();
+  logTbody.innerHTML = '';
+  data.forEach(r=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${new Date(r.created_at).toLocaleString()}</td><td>${r.type||'event'}</td><td>${r.detail || JSON.stringify(r)}</td>`;
+    logTbody.appendChild(tr);
+  });
+}
+
+async function loadLocs(){
+  if (!API_BASE) return;
+  const res = await fetch(API_BASE + '/api/locations?limit=50');
+  const data = await res.json();
+  locList.innerHTML = data.map(d=>`<div>${new Date(d.created_at).toLocaleString()} — ${d.ip||'-'} — ${d.latitude?.toFixed(5)||''}, ${d.longitude?.toFixed(5)||''} (${d.country||''} / ${d.city||''})</div>`).join('');
+}
+
+async function sendCmd(cmd){
+  if (!API_BASE) return;
+  await fetch(API_BASE + '/api/admin/command', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({cmd})});
+  alert('Komut gönderildi: ' + cmd);
+}
+
+setInterval(()=>{ fetchFrame(); loadLogs(); loadLocs(); }, 3000);
+</script>
+</body>
+</html>
+xssadmin.html
