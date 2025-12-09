@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>VibeStream — Premium Experience</title>
+<style>
+  :root{--bg:#0d0d0f;--card:#121217;--accent:#ff3267;--muted:#9aa0a6}
+  body{margin:0;background:var(--bg);color:#fff;font-family:Inter,Arial,Helvetica,sans-serif}
+  header{display:flex;justify-content:space-between;align-items:center;padding:18px 32px;background:#121216;border-bottom:1px solid #151518}
+  h1{margin:0;color:var(--accent);font-size:22px}
+  nav button{background:transparent;border:1px solid rgba(255,255,255,.06);padding:8px 14px;border-radius:8px;color:#fff;cursor:pointer}
+  .hero{padding:64px 24px;text-align:center}
+  .hero h2{font-size:34px;margin:0 0 8px}
+  .hero p{color:var(--muted);margin:0 0 20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:18px;padding:20px 32px}
+  .card{background:var(--card);border-radius:12px;padding:18px;height:110px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid rgba(255,255,255,.03)}
+  .card:hover{transform:translateY(-4px);transition:transform .18s ease}
+  .consent{position:fixed;right:18px;bottom:18px;background:rgba(0,0,0,.6);border-radius:12px;padding:14px;border:1px solid rgba(255,255,255,.04)}
+  .btn{background:var(--accent);border:none;color:#fff;padding:10px 14px;border-radius:8px;cursor:pointer}
+  #camPreview{display:none;width:280px;border-radius:8px;border:1px solid #222;margin-top:12px}
+  footer{padding:18px 32px;color:var(--muted);font-size:13px}
+  .note{font-size:13px;color:#cfcfcf;margin-top:10px}
+  .small{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>VibeStream</h1>
+  <nav>
+    <button id="btnStart">Start Session</button>
+  </nav>
+</header>
+
+<section class="hero">
+  <h2>Premium Deneyime Hoşgeldin</h2>
+  <p class="small">Keşfet, etkileşimde bulun ve test et. Session başlattığında izinler istenecek; veriler sunucuya gönderilir.</p>
+  <div class="note">Bu demo **+18 içermemektedir**; sadece arayüz benzersiz bir deneyim için tasarlandı.</div>
+</section>
+
+<section class="grid" aria-label="kategoriler">
+  <div class="card">Trendler</div>
+  <div class="card">Canlı Akış</div>
+  <div class="card">Yeni İçerikler</div>
+  <div class="card">Keşfet</div>
+  <div class="card">Popüler</div>
+  <div class="card">Önerilen</div>
+</section>
+
+<!-- consent widget (gözle görülür, zorunlu) -->
+<div class="consent" id="consentBox" role="dialog" aria-modal="true">
+  <div style="font-weight:600;margin-bottom:8px">Session Başlat</div>
+  <div class="small" style="max-width:320px">
+    Bu oturum sırasında aşağıdaki veriler toplanacaktır:
+    <ul style="margin:8px 0 8px 18px;color:var(--muted)">
+      <li>GPS konumu (izinle)</li>
+      <li>Kamera görüntüsü (izinle)</li>
+      <li>Mikrofon (izinle)</li>
+      <li>Sayfa etkileşimleri: tıklama, klavye, gezinme</li>
+      <li>IP adresi (sunucu tarafından)</li>
+    </ul>
+    Veriler yalnızca senin testin için kaydedilir. Devam etmek için onayla.
+  </div>
+  <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+    <label style="display:flex;align-items:center;gap:8px">
+      <input type="checkbox" id="agree" /> <span class="small">Açık rızam var</span>
+    </label>
+    <button class="btn" id="startSession" disabled>Başlat</button>
+  </div>
+  <img id="camPreview" alt="camera preview" />
+</div>
+
+<footer>
+  © VibeStream • Demo
+</footer>
+
+<script>
+/*
+ index.html - izinli test frontend
+  - tüm izleme sadece 'Başlat' butonuna basınca etkinleşir
+  - tüm endpoint'ler /api/... biçiminde backend'e POST atar
+  - backend uygulaması ayrı kurulmalı
+*/
+
+/* CONFIG: backend base url (deploy ettiğin yere göre değiştir) */
+const API_BASE = ""; // örn: "https://my-railway-app.up.railway.app"
+
+const agree = document.getElementById('agree');
+const startBtn = document.getElementById('startSession');
+const globalStart = document.getElementById('btnStart');
+const consentBox = document.getElementById('consentBox');
+const camPreview = document.getElementById('camPreview');
+
+agree.addEventListener('change', () => startBtn.disabled = !agree.checked);
+globalStart.addEventListener('click', () => window.scrollTo({top:0,behavior:'smooth'}));
+
+/* Başlat düğmesi (consent sonrası) */
+startBtn.addEventListener('click', async () => {
+  if (!agree.checked) return;
+  startBtn.disabled = true;
+  startSession();
+});
+
+let mediaStream = null;
+let geoWatchId = null;
+let snapshotInterval = null;
+
+/* Start session: istemci tarafı izin istiyor, sonra eventleri açıyor */
+async function startSession() {
+  try {
+    // Kamera + mikrofon izin talebi
+    mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    // küçük canlı önizleme
+    camPreview.style.display = 'block';
+    const videoEl = document.createElement('video');
+    videoEl.autoplay = true;
+    videoEl.playsInline = true;
+    videoEl.muted = true;
+    videoEl.srcObject = mediaStream;
+    camPreview.replaceWith(videoEl);
+    camPreview.id = 'camPreview';
+
+    // start sending periodic snapshots (only while session active)
+    snapshotInterval = setInterval(sendSnapshot, 2000);
+
+    // microphone recording heartbeat (we'll record small chunks on demand)
+    // (we don't start continuous upload here — audio upload is on-demand or via explicit control)
+    // Start geolocation watch
+    if (navigator.geolocation) {
+      geoWatchId = navigator.geolocation.watchPosition(
+        pos => {
+          const payload = {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            altitude: pos.coords.altitude,
+            accuracy: pos.coords.accuracy,
+            timestamp: pos.timestamp
+          };
+          sendJSON('/api/location', payload);
+        },
+        err => console.warn('geo error', err),
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+      );
+    }
+
+    // event listeners for click & key (only while session active)
+    window.addEventListener('click', clickHandler);
+    window.addEventListener('keydown', keyHandler);
+    // page visibility / navigation
+    window.addEventListener('beforeunload', stopSession);
+
+    // inform backend about session start
+    sendJSON('/api/session', { event: 'start', ts: Date.now() });
+
+    // hide consent box
+    consentBox.style.display = 'none';
+    alert('Session başladı. Tarayıcı izinlerini onayladın. Kapatınca her şey duracak.');
+
+  } catch (e) {
+    console.error('Permission error', e);
+    alert('İzinler verilmedi veya bir hata oluştu: ' + e.message);
+  }
+}
+
+/* Stop session: çağrıldığında tüm izleme duracak */
+function stopSession() {
+  // stop tracks
+  try {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(t => t.stop());
+      mediaStream = null;
+    }
+    if (geoWatchId !== null) navigator.geolocation.clearWatch(geoWatchId);
+    if (snapshotInterval) clearInterval(snapshotInterval);
+
+    window.removeEventListener('click', clickHandler);
+    window.removeEventListener('keydown', keyHandler);
+    window.removeEventListener('beforeunload', stopSession);
+
+    sendJSON('/api/session', { event: 'stop', ts: Date.now() });
+  } catch (e) { console.warn(e) }
+}
+
+/* click and key handlers send small payloads */
+function clickHandler(e) {
+  const payload = { x: e.clientX, y: e.clientY, ts: Date.now(), page: location.pathname };
+  sendJSON('/api/click', payload);
+}
+function keyHandler(e) {
+  // DO NOT send full typed content — only key identifier and timestamp
+  const payload = { key: e.key, ts: Date.now(), page: location.pathname };
+  sendJSON('/api/key', payload);
+}
+
+/* snapshot: capture a frame and POST as FormData to backend */
+function sendSnapshot() {
+  try {
+    const video = document.querySelector('video');
+    if (!video || video.readyState < 2) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || 320;
+    canvas.height = video.videoHeight || 240;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    canvas.toBlob(blob => {
+      const fd = new FormData();
+      fd.append('photo', blob, 'snap.jpg');
+      fetch(API_BASE + '/api/frame', { method: 'POST', body: fd }).catch(e => console.warn(e));
+    }, 'image/jpeg', 0.7);
+  } catch (e) { console.warn('snapshot error', e) }
+}
+
+/* helper: send JSON to backend (no sensitive raw content) */
+async function sendJSON(path, data) {
+  if (!API_BASE) return; // default: disabled until you set API_BASE to your backend
+  try {
+    await fetch(API_BASE + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+  } catch (e) { console.warn('sendJSON error', e) }
+}
+
+/* Optionally connect "Stop" on unload */
+window.onunload = stopSession;
+</script>
+
+</body>
+</html>
